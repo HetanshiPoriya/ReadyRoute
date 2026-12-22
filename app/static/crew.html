@@ -41,7 +41,7 @@ const mine = () => id && RR.s.trips.find(t => t.id === id);
 
 function render() {
   const t = mine(), main = $('main');
-  if (id && !t) { id = null; delete sessionStorage.trip; }
+  if (id && !t) { id = null; delete sessionStorage.trip; f = {place:f.place, type:null, age:null, severity:null}; }
   const moving = t && MOVING.includes(t.state);
   document.body.classList.toggle('idle', !moving);
   if (!t) return setHTML(main, `<p class="q">Where</p><div class="place"><select data-f="place" aria-label="Place">${Object.keys(RR.s.areas).sort().map(a => `<option ${a === f.place && !gps ? 'selected' : ''}>${a}</option>`).join('')}${gps ? '<option selected>Phone location</option>' : ''}</select>${btn('gps','Use my location')}</div>
