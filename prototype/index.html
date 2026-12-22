@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReadyRoute prototype</title>
+<style>
+:root{
+  --ink:#16191d; --soft:#555d66; --line:#d5dade; --bg:#eceff1; --panel:#fff;
+  --taxi:#ffc629; --route:#1b57c9; --live:#0a7446; --livebg:#e2f3ea;
+  --unk:#5f6872; --unkbg:#eceff1; --bad:#b3380f; --badbg:#fbe9e2; --water:#c5dbe6; --flood:#0d7f9e;
+  --head:Bahnschrift,"DIN Alternate","Roboto Condensed","Segoe UI",sans-serif;
+}
+*{box-sizing:border-box;margin:0}
+body{font:15px/1.4 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--bg);
+  min-height:100vh;display:flex;flex-direction:column}
+h2{font:600 17px/1.2 var(--head)}
+h3{font:600 15px/1.2 var(--head);margin:14px 0 6px}
+button{font:600 14px/1.2 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:#fff;
+  border:1px solid #9aa3ab;border-radius:6px;padding:8px 11px;cursor:pointer}
+button:hover{background:#f3f5f6}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible{outline:3px solid var(--route);outline-offset:2px}
+.primary{background:var(--taxi);border-color:var(--taxi)}
+.primary:hover{background:#f2b710}
+.danger{color:var(--bad);border-color:var(--bad)}
+.go{background:var(--live);border-color:var(--live);color:#fff}
+.go:hover{background:#075c37}
+
+.top{background:var(--ink);color:#fff;display:flex;align-items:center;gap:20px;padding:10px 18px}
+.brand{font:700 23px/1 var(--head);display:flex;align-items:center;gap:10px}
+.mark{width:22px;height:22px;background:
+  linear-gradient(var(--taxi),var(--taxi)) center/100% 34% no-repeat,
+  linear-gradient(var(--taxi),var(--taxi)) center/34% 100% no-repeat}
+.tag{color:#d2d7db}
+.clock{margin-left:auto;display:flex;align-items:center;gap:12px;font:600 23px/1 var(--head);font-variant-numeric:tabular-nums}
+.clock button{padding:6px 10px;font-size:13px}
+
+.guide{display:flex;align-items:center;gap:14px;background:#fff;border-bottom:1px solid var(--line);padding:9px 18px}
+.guide ol{display:flex;gap:5px;list-style:none;padding:0}
+.guide li{width:26px;height:26px;border-radius:50%;border:1px solid #9aa3ab;display:grid;place-items:center;
+  font:600 13px/1 var(--head);color:var(--soft)}
+.guide li.done{background:var(--ink);border-color:var(--ink);color:#fff}
+.guide li.now{background:var(--taxi);border-color:var(--taxi);color:var(--ink)}
+#caption{flex:1;font-size:16px;min-height:22px}
+
+main{flex:1;display:grid;grid-template-columns:320px minmax(0,1fr) 372px;gap:12px;padding:12px 18px 6px;min-height:0}
+.col{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:13px;min-width:0;display:flex;flex-direction:column}
+.crew h2,.desk h2{margin-bottom:10px}
+footer{padding:0 18px 9px;font-size:13px;color:var(--soft)}
+
+/* crew */
+.q{font-weight:600;margin:11px 0 6px}
+.q:first-child{margin-top:0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.grid.three{grid-template-columns:repeat(3,1fr)}
+.grid button{min-height:42px}
+button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.bypass{width:100%;margin-top:14px;min-height:44px}
+.dest{background:var(--livebg);border-radius:8px;padding:13px}
+.dest.ask{background:#fff4d3}
+.dest.stop{background:var(--badbg)}
+.dest .say{font-weight:600;color:var(--live)}
+.dest.ask .say{color:#7a5600}.dest.stop .say{color:var(--bad)}
+.dest .name{font:700 27px/1.15 var(--head);margin:3px 0 1px}
+.eta{font:700 42px/1 var(--head);margin-top:9px;font-variant-numeric:tabular-nums}
+.eta small{font-size:17px;font-weight:600}
+.why{margin-top:10px}
+.why b{font-weight:600}
+.note{border:1px solid var(--bad);color:var(--bad);border-radius:6px;padding:8px 10px;margin-bottom:9px;font-weight:600}
+.row{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px}
+.row button{flex:1}
+#log{list-style:none;padding:0;overflow:auto;flex:1 1 90px;min-height:90px;max-height:240px;font-size:14px}
+#log li{display:grid;grid-template-columns:44px 1fr;padding:4px 0;border-top:1px solid var(--line)}
+#log time{color:var(--soft);font-variant-numeric:tabular-nums}
+
+/* map */
+.maphead{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:9px}
+.seg{display:flex}.seg button{border-radius:0;padding:6px 11px}
+.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0;border-left:0}
+.mapwrap{flex:1;min-height:300px;position:relative;background:var(--water);border-radius:6px;overflow:hidden}
+#map{position:absolute;inset:0;width:100%;height:100%}
+#map text{font-family:"Segoe UI",system-ui,sans-serif}
+.land{fill:#f6f5ef;stroke:#a9c4d1;stroke-width:1.5}
+.road{stroke:#c3c6c4;stroke-width:6;stroke-linecap:round}
+.hit{stroke:transparent;stroke-width:20;cursor:pointer}
+.hit:hover{stroke:#0d7f9e33}
+.road.closed{stroke:var(--flood);stroke-dasharray:3 9;stroke-width:8}
+.route{fill:none;stroke:var(--route);stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
+.area{font-size:13px;fill:#4d555c;paint-order:stroke;stroke:#f6f5ef;stroke-width:4px;stroke-linejoin:round}
+.dot{fill:#fff;stroke:#8b9298;stroke-width:2}
+.pick{cursor:pointer}
+.hosp{cursor:pointer}
+.hosp text{font:700 17px Bahnschrift,"Segoe UI",sans-serif;fill:#fff;text-anchor:middle}
+.hosp .st{font:600 12.5px "Segoe UI",sans-serif;paint-order:stroke;stroke:#f6f5ef;stroke-width:4px;stroke-linejoin:round}
+.floodlab{font:600 13px "Segoe UI",sans-serif;fill:#07586e;paint-order:stroke;stroke:#fff;stroke-width:4px}
+
+/* table */
+#under{margin-top:11px}
+table{width:100%;border-collapse:collapse;font-size:14.5px}
+th{text-align:left;font-weight:600;color:var(--soft);font-size:13.5px;padding:4px 8px}
+td{padding:6px 8px;border-top:1px solid var(--line)}
+.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.pick1 td{background:var(--livebg);font-weight:600}
+.pill{display:inline-block;padding:2px 9px;border-radius:20px;font-weight:600;font-size:13px;white-space:nowrap}
+.pill.live{background:var(--livebg);color:var(--live)}
+.pill.unknown{background:var(--unkbg);color:var(--unk)}
+.pill.notready{background:var(--badbg);color:var(--bad)}
+tr.pick1 .pill{background:#fff}
+.fine{font-size:13.5px;color:var(--soft);margin-top:7px}
+.gapctl{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-bottom:9px}
+.gapctl input{width:220px;accent-color:var(--ink);vertical-align:middle}
+.gapctl select{font:inherit;padding:5px 8px;border-radius:6px}
+.gapmsg{display:flex;gap:14px;align-items:center;justify-content:space-between;background:var(--badbg);border-radius:6px;padding:10px 12px}
+.gapmsg.ok{background:var(--livebg)}
+.gapmsg button{white-space:nowrap}
+.gapmsg p{font-size:16px;font-weight:600}
+
+/* desk */
+.tabs{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-bottom:11px}
+.tabs button{padding:7px 0;font:700 16px/1 var(--head);position:relative}
+.tabs .ping::after{content:"";position:absolute;top:-4px;right:-3px;width:12px;height:12px;border-radius:50%;background:var(--taxi);border:2px solid #fff}
+.hname{font:700 20px/1.2 var(--head)}
+.alert{border:2px solid var(--ink);border-radius:8px;margin:11px 0;overflow:hidden}
+.alert header{background:var(--taxi);padding:8px 12px;font-weight:600;display:flex;justify-content:space-between}
+.alert .in{padding:10px 12px}
+.alert dl{display:grid;grid-template-columns:66px 1fr;gap:3px 8px}
+.alert dt{color:var(--soft)}
+.alert dd{margin:0}
+.offer{border-top:1px solid var(--line);padding:9px 0;display:grid;grid-template-columns:1fr auto;gap:5px 8px;align-items:center}
+.offer .t{font-weight:600}
+.offer .s{font-size:13.5px;color:var(--soft)}
+.offer .acts{grid-column:1/-1;display:flex;gap:6px;align-items:center}
+.offer .acts button{padding:6px 10px;font-size:13.5px}
+.step{display:inline-flex;align-items:center;gap:7px;font-variant-numeric:tabular-nums}
+.step button{width:29px;height:29px;padding:0}
+.icu{display:flex;justify-content:space-between;align-items:center;margin:9px 0;padding:8px 10px;background:var(--bg);border-radius:6px}
+.asked{background:#fff4d3;border-radius:6px;padding:9px 11px;margin:9px 0;font-weight:600}
+
+@media (max-width:1150px){
+  main{grid-template-columns:1fr 1fr}
+  .centre{grid-column:1/-1;order:-1}.mapwrap{flex:none;aspect-ratio:900/540}
+  .guide{flex-wrap:wrap}#caption{order:5;flex-basis:100%}#nextBtn{margin-left:auto}
+}
+@media (max-width:720px){
+  main{grid-template-columns:1fr;padding:10px}.centre{order:0}.crew{order:-1}
+  .tag{display:none}.mapwrap{min-height:230px}td,th{padding:6px 4px}
+  .gapmsg{flex-wrap:wrap}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true"></span>ReadyRoute</div>
+  <p class="tag">Hospitals say yes before the emergency happens.</p>
+  <div class="clock"><span id="clock">17:40</span><button data-act="pause" id="pauseBtn">Pause</button></div>
+</header>
+
+<section class="guide" aria-label="Guided demo">
+  <button data-act="back" id="backBtn">Back</button>
+  <ol id="steps"></ol>
+  <p id="caption" aria-live="polite"></p>
+  <button data-act="next" id="nextBtn" class="primary">Start demo</button>
+</section>
+
+<main>
+  <section class="col crew">
+    <h2>Ambulance crew</h2>
+    <div id="crew"></div>
+    <h3>Activity</h3>
+    <ol id="log"></ol>
+  </section>
+
+  <section class="col centre">
+    <div class="maphead">
+      <h2 id="mapTitle">Live map</h2>
+      <div class="seg" role="group" aria-label="Map view">
+        <button data-act="view" data-v="live" id="vLive">Live map</button>
+        <button data-act="view" data-v="gap" id="vGap">Gap map</button>
+      </div>
+    </div>
+    <div class="mapwrap"><svg id="map" viewBox="0 0 900 540" role="img" aria-label="Schematic map of Mumbai roads and hospitals"></svg></div>
+    <div id="under"></div>
+  </section>
+
+  <section class="col desk">
+    <h2>Hospital desk</h2>
+    <div id="desk"></div>
+  </section>
+</main>
+<footer>Prototype. Hospitals A to F, offers, patients, travel times and floods are simulated. Map is schematic.</footer>
+<script>
+'use strict';
+/* ReadyRoute prototype. Matching rules follow ReadyRoute_Solution.md sections 2, 3, 7 and 9.3.
+   Everything runs in the browser: no server, no network. */
+
+// ---------- Fixed data ----------
+const AREAS = { // lat, lon, label offset x, y, anchor
+  Andheri:[19.119,72.847,-22,5,'end'], 'Vile Parle':[19.100,72.844,-12,4,'end'], Santacruz:[19.081,72.841,-12,4,'end'],
+  Bandra:[19.055,72.838,-22,-16,'end'], Mahim:[19.041,72.841,-12,5,'end'], Dharavi:[19.043,72.853,0,-11,'middle'],
+  Dadar:[19.021,72.844,-12,-5,'end'], Parel:[19.003,72.842,24,8,'start'], Worli:[19.012,72.822,-10,-10,'middle'],
+  Sion:[19.040,72.863,26,16,'start'], Wadala:[19.018,72.867,13,8,'start'], BKC:[19.063,72.861,-4,-11,'middle'],
+  Kurla:[19.069,72.884,-10,-12,'end'], Chembur:[19.057,72.899,0,22,'middle'], Govandi:[19.055,72.915,0,38,'middle'],
+  Mankhurd:[19.049,72.932,0,22,'middle'], Ghatkopar:[19.086,72.908,26,5,'start'], Vikhroli:[19.108,72.927,12,5,'start'],
+  Powai:[19.118,72.906,0,-13,'middle'], 'Saki Naka':[19.103,72.887,0,-13,'middle'],
+};
+const ROADS = `Andheri-Vile Parle,Vile Parle-Santacruz,Santacruz-Bandra,Bandra-Mahim,Mahim-Dadar,Dadar-Parel,Parel-Worli,Bandra-Worli,
+Dadar-Worli,Mahim-Dharavi,Dharavi-Sion,Sion-Dadar,Sion-Wadala,Wadala-Parel,Wadala-Chembur,Sion-Kurla,Sion-Chembur,BKC-Kurla,BKC-Bandra,
+BKC-Dharavi,Kurla-Chembur,Kurla-Ghatkopar,Kurla-Saki Naka,Kurla-Santacruz,Chembur-Govandi,Govandi-Mankhurd,Chembur-Ghatkopar,
+Ghatkopar-Vikhroli,Ghatkopar-Saki Naka,Vikhroli-Powai,Powai-Saki Naka,Saki Naka-Andheri`.split(',').map(s => s.trim().split('-'));
+
+const TYPES = {
+  stroke:{name:'Stroke', needs:'CT, stroke team, ICU', vit:'BP 178/96, SpO2 95%, GCS 13', icu:1},
+  cardiac:{name:'Heart attack', needs:'Cath lab, cardiologist, cardiac ICU', vit:'BP 104/68, SpO2 93%, pulse 112', icu:1},
+  trauma:{name:'Major trauma', needs:'Trauma surgeon, blood, theatre, ICU', vit:'BP 92/58, SpO2 94%, GCS 11', icu:1},
+  obstetric:{name:'Obstetric', needs:'Obstetrician, theatre, blood, newborn care', vit:'BP 150/98, SpO2 98%, pulse 104', icu:0},
+  breathing:{name:'Breathing failure', needs:'Oxygen, ventilator, ICU', vit:'BP 128/80, SpO2 84%, resp. rate 32', icu:1},
+  child:{name:'Child emergency', needs:"Children's ICU", vit:'SpO2 92%, pulse 138', icu:1},
+};
+const AGES = ['Child','Adult','60 +'], SEV = ['Stable','Critical'];
+const REASONS = ['ICU full','Doctor away','Machine down'];
+const REFUSAL_DELAY = 10, MAX_TIME = 999, START = 17*60+40;
+
+// ---------- Road graph ----------
+const key = (a,b) => a < b ? a+'|'+b : b+'|'+a;
+const cost = {}, adj = {};
+for (const [a,b] of ROADS) {
+  const [la,lo] = AREAS[a], [lb,lp] = AREAS[b];
+  const km = Math.hypot((la-lb)*111, (lo-lp)*105) * 1.3;   // 1.3 = roads are not straight
+  cost[key(a,b)] = km / 26 * 60;                           // assumed 26 km/h
+  (adj[a] ??= []).push(b); (adj[b] ??= []).push(a);
+}
+function travel(sources, target, closed = S.closed) {      // Dijkstra; sources = [[area, minutes], ...]
+  const dist = {}, prev = {}, done = new Set();
+  for (const [n,d] of sources) if (d < (dist[n] ?? MAX_TIME)) dist[n] = d;
+  for (;;) {
+    let u = null;
+    for (const n in dist) if (!done.has(n) && (u === null || dist[n] < dist[u])) u = n;
+    if (u === null) return {min:MAX_TIME, path:[]};
+    if (u === target) break;
+    done.add(u);
+    for (const v of adj[u]) {
+      if (closed.has(key(u,v))) continue;
+      const d = dist[u] + cost[key(u,v)];
+      if (d < (dist[v] ?? MAX_TIME)) { dist[v] = d; prev[v] = u; }
+    }
+  }
+  const path = [target]; while (prev[path[0]]) path.unshift(prev[path[0]]);
+  return {min:dist[target], path};
+}
+
+// ---------- State ----------
+let S;
+function reset() {
+  const T = h => h*60;
+  const H = (id,area,icu,kept,total,offers,caps) => ({id,area,icu,icuUsed:0,kept,total,offers,caps,paused:{},asked:null});
+  const o = (count,until) => ({count, used:0, until:T(until)});
+  S = {
+    now:START, view:'live', pickup:'Kurla', form:{type:null,age:null,sev:null}, trip:null, tripNo:41,
+    desk:'A', closed:new Set(), log:[], step:0, hold:null, paused:false, gapAt:T(18), gapMax:25, gapType:'stroke',
+    hosp:[
+      H('A','Sion',2,22,24,{stroke:o(2,20),trauma:o(2,20)},['stroke','trauma','breathing']),
+      H('B','Parel',3,31,33,{stroke:o(2,22),cardiac:o(2,21)},['stroke','cardiac','trauma']),
+      H('C','Bandra',2,13,24,{stroke:o(1,19),obstetric:o(2,20)},['stroke','obstetric','child']),
+      H('D','Ghatkopar',2,16,18,{trauma:o(1,20),breathing:o(2,20)},['trauma','breathing','cardiac']),
+      H('E','Andheri',2,9,11,{stroke:o(1,17),cardiac:o(1,20)},['stroke','cardiac','child']),
+      H('F','Govandi',1,12,15,{obstetric:o(2,20),breathing:o(1,19)},['obstetric','breathing','child']),
+    ],
+  };
+}
+const hosp = id => S.hosp.find(h => h.id === id);
+const hname = h => 'Hospital ' + h.id;
+const hm = m => { m = Math.floor(m + 1e-6); return String(Math.floor(m/60)%24).padStart(2,'0') + ':' + String(m%60).padStart(2,'0'); };
+const log = t => S.log.unshift({t:hm(S.now), msg:t});
+
+// ---------- Matching rules ----------
+function offerLeft(h, type, at = S.now) {                  // places left, limited by shared ICU places
+  const o = h.offers[type];
+  if (!o || h.paused[type] || o.until <= at) return 0;
+  const left = o.count - o.used;
+  return Math.max(0, TYPES[type].icu ? Math.min(left, h.icu - h.icuUsed) : left);
+}
+function status(h, type, at) {
+  if (h.paused[type]) return 'notready';
+  return offerLeft(h, type, at) > 0 ? 'live' : 'unknown';
+}
+const reliability = h => (8.5 + h.kept) / (10 + h.total);
+const chance = (h, st) => st === 'live' ? reliability(h) : st === 'unknown' ? .5 : .2;
+const STATUS_TEXT = {live:'Live offer', unknown:'Unknown', notready:'Not ready'};
+
+function rank(type, sources, excluded = [], trip = null) { // lowest expected time first
+  const able = S.hosp.filter(h => h.caps.includes(type) && !excluded.includes(h.id));
+  const st = h => trip && trip.held && trip.hid === h.id ? 'live' : status(h, type);
+  return able.map(h => {
+    const s = st(h), p = chance(h, s), go = travel(sources, h.area);
+    const rest = able.filter(x => x !== h);
+    const pool = rest.filter(x => st(x) === 'live');
+    const next = Math.min(...(pool.length ? pool : rest).map(x => travel([[h.area,0]], x.area).min), 60);
+    return {id:h.id, st:s, p, min:go.min, path:go.path, exp:go.min + (1-p)*(REFUSAL_DELAY + next)};
+  }).filter(r => r.min < MAX_TIME).sort((a,b) => a.exp - b.exp);
+}
+
+// ---------- Trip ----------
+function sources(pos) {
+  if (pos.a === pos.b) return [[pos.a,0]];
+  return [[pos.a,pos.t],[pos.b,cost[key(pos.a,pos.b)] - pos.t]];
+}
+function eta(t) {
+  if (!t.path.length) return 0;
+  let m = 0;
+  const {a,b} = t.pos;
+  if (a !== b) m = t.path[0] === b ? cost[key(a,b)] - t.pos.t : t.pos.t;
+  for (let i = 1; i < t.path.length; i++) m += cost[key(t.path[i-1],t.path[i])];
+  return m;
+}
+function release(t) {                                      // give the place back once
+  if (!t.held) return;
+  const h = hosp(t.hid);
+  h.offers[t.type].used--; if (TYPES[t.type].icu) h.icuUsed--;
+  t.held = false;
+}
+function explain(r, list) {
+  const h = hosp(r.id), pct = Math.round(r.p*100);
+  if (r.st !== 'live') return `No hospital with a live offer is a better choice. ${hname(h)} is being asked while you drive.`;
+  const nearer = list.find(x => x.min < r.min - .5);
+  let s = `It has already said yes, and keeps its offers ${pct}% of the time.`;
+  if (nearer) s += ` ${hname(hosp(nearer.id))} is closer but ${nearer.st === 'live' ? `keeps only ${Math.round(nearer.p*100)}%` : nearer.st === 'unknown' ? 'has no live offer' : 'is not ready'}.`;
+  return s;
+}
+function match(t, why) {
+  const list = rank(t.type, sources(t.pos), t.excluded, t);
+  t.ranking = list;
+  if (!list.length) {
+    release(t); t.hid = null; t.path = []; t.state = 'none';
+    log('No hospital left to try. Dispatcher is calling.'); return;
+  }
+  const r = list[0], h = hosp(r.id), same = t.hid === r.id;
+  if (!same) {
+    release(t);
+    t.hid = r.id;
+    if (r.st === 'live') {
+      h.offers[t.type].used++; if (TYPES[t.type].icu) h.icuUsed++;
+      t.held = true; t.state = 'matched';
+      log(`Matched to ${hname(h)}. One place used, pre-alert sent.`);
+    } else { t.state = 'asking'; log(`${hname(h)} has no live offer. Asking while driving.`); }
+    t.near = false; S.desk = r.id;
+  }
+  t.path = r.path.slice(); normalise(t);
+  t.why = explain(r, list); t.note = why || '';
+}
+function normalise(t) {                                    // drop the first node if we are standing on it
+  const at = t.pos.a === t.pos.b ? t.pos.a : null;
+  if (at && t.path[0] === at && t.path.length > 1) { t.path.shift(); t.pos = {a:at,b:t.path[0],t:0}; }
+  else if (at && t.path[0] === at) t.path = [];
+  if (!t.path.length) arrive(t);
+}
+function nearest(t, note = '') {                            // bypass rule: distance only
+  const best = S.hosp.filter(h => !t.excluded.includes(h.id)).map(h => ({h, ...travel(sources(t.pos), h.area)}))
+    .filter(x => x.min < MAX_TIME).sort((a,b) => a.min - b.min)[0];
+  if (!best) { t.hid = null; t.path = []; t.state = 'none'; log('No hospital left to try. Dispatcher is calling.'); return; }
+  t.hid = best.h.id; t.path = best.path.slice(); t.state = 'bypass'; t.note = note; S.desk = t.hid;
+  log(`Nearest emergency department is ${hname(best.h)}. Phone alert sent.`);
+  normalise(t);
+}
+function startTrip(bypass) {
+  const f = S.form;
+  const t = S.trip = {code:'RR-' + S.tripNo++, type:bypass ? 'cardiac' : f.type, age:f.age, sev:f.sev, pos:{a:S.pickup,b:S.pickup,t:0},
+    path:[], hid:null, held:false, excluded:[], state:'', ranking:[], note:'', why:'', near:false, start:S.now};
+  if (bypass) {
+    t.bypass = true;
+    t.why = 'Cardiac arrest or unmanageable airway goes to the nearest emergency department. No matching.';
+    nearest(t);
+  } else { log(`${t.code}: ${TYPES[t.type].name} at ${S.pickup}.`); match(t); }
+}
+const moving = t => t && t.path.length && ['matched','asking','bypass'].includes(t.state);
+function advance(min) {
+  S.now += min;
+  const t = S.trip;
+  while (moving(t) && min > 1e-9) {
+    const {a,b} = t.pos, c = cost[key(a,b)], fwd = t.path[0] === b;
+    const left = fwd ? c - t.pos.t : t.pos.t, d = Math.min(left, min);
+    t.pos.t += fwd ? d : -d; min -= d;
+    if (d === left) {
+      const n = t.path.shift();
+      t.pos = t.path.length ? {a:n,b:t.path[0],t:0} : {a:n,b:n,t:0};
+      if (!t.path.length) arrive(t);
+    }
+  }
+  if (moving(t) && !t.near && eta(t) <= 5) { t.near = true; log(`5 minutes away. ${hname(hosp(t.hid))}: team to the door.`); return true; }
+  return false;
+}
+function arrive(t) { t.state = 'door'; t.note = ''; log(`Arrived at ${hname(hosp(t.hid))}.`); }
+
+function withdraw(id, type) {
+  const h = hosp(id), t = S.trip;
+  h.paused[type] = true;
+  log(`${hname(h)} withdrew its ${TYPES[type].name.toLowerCase()} offer.`);
+  if (t && t.hid === id && t.type === type && ['matched','asking'].includes(t.state)) {
+    t.excluded.push(id);
+    match(t, `${hname(h)} can no longer take this patient. New hospital found.`);
+  }
+}
+function toggleRoad(k) {
+  const open = S.closed.has(k), road = k.split('|').join(' to ');
+  open ? S.closed.delete(k) : S.closed.add(k);
+  log(open ? `Road open again: ${road}.` : `Flooded: ${road}.`);
+  const t = S.trip;
+  if (!moving(t) || open) return;
+  let blocked = false, p = t.pos.a === t.pos.b ? [...t.path] : [t.path[0] === t.pos.b ? t.pos.a : t.pos.b, ...t.path];
+  for (let i = 1; i < p.length; i++) if (key(p[i-1],p[i]) === k) blocked = true;
+  if (!blocked) return;
+  const before = eta(t), go = travel(sources(t.pos), hosp(t.hid).area);
+  if (t.bypass || (before <= 5 && go.min < MAX_TIME)) { if (go.min < MAX_TIME) { t.path = go.path; normalise(t); } }
+  else match(t);
+  if (!moving(t)) return;
+  const d = Math.round(eta(t) - before);
+  t.note = `Road flooded ahead. Route changed${d > 0 ? `, ${d} min longer` : ''}.`;
+  log(`Route changed. New ETA to ${hname(hosp(t.hid))}: ${Math.ceil(eta(t))} min.`);
+}
+function outcome(ok, reason) {
+  const t = S.trip, h = hosp(t.hid);
+  if (t.held) { h.total++; if (ok) h.kept++; }
+  if (ok) { t.state = 'done'; log(`${hname(h)} accepted the patient.${t.held ? ' Offer kept.' : ''}`); return; }
+  log(`${hname(h)} refused: ${reason.toLowerCase()}. Asked to stabilise.`);
+  t.excluded.push(h.id);
+  if (t.bypass) { nearest(t, `Refused at ${hname(h)}. Going to the next nearest.`); return; }
+  h.paused[t.type] = true;
+  match(t, `Refused at ${hname(h)}. The next hospital has the pre-alert.`);
+}
+
+// ---------- Guided demo ----------
+const STEPS = [
+  {cap:'Before any emergency, hospitals post how many patients they will take, and until when.', run(){}},
+  {cap:'Stroke at Kurla. After 3 taps the crew has a hospital that has already said yes.', hold:4,
+   run(){ S.form = {type:'stroke',age:'60 +',sev:'Critical'}; startTrip(); }},
+  {cap:'Hospital A withdraws because its ICU has filled up. The ambulance is matched again without stopping.', hold:3,
+   run(){ withdraw('A','stroke'); }},
+  {cap:'The road between Dadar and Parel floods. The route changes at once.', hold:MAX_TIME,
+   run(){ toggleRoad(key('Dadar','Parel')); }},
+  {cap:'Hospital B refuses at the door. The next hospital gets the pre-alert straight away.', hold:MAX_TIME,
+   run(){ outcome(false,'Machine down'); }},
+  {cap:'Hospital C accepts. Kept and broken offers update each hospital\'s reliability score.', run(){ outcome(true); }},
+];
+function flush() { if (S.hold > 0) { advance(Math.min(S.hold, S.trip && moving(S.trip) ? eta(S.trip) : 0)); } S.hold = null; }
+function doStep(n) { flush(); S.view = 'live'; S.paused = false; S.step = n; STEPS[n-1].run(); S.hold = STEPS[n-1].hold ?? 0; }
+function scene(n) { reset(); for (let i = 1; i <= n; i++) doStep(i); }
+
+// ---------- Rendering ----------
+const $ = id => document.getElementById(id);
+const xy = n => [70 + (AREAS[n][1]-72.815)/.125*760, 38 + (19.119-AREAS[n][0])/.116*445];
+const pill = st => `<span class="pill ${st}">${STATUS_TEXT[st]}</span>`;
+const btn = (act, label, extra = '', cls = '') => `<button data-act="${act}" ${extra} class="${cls}">${label}</button>`;
+
+function ambXY(t) {
+  const [x1,y1] = xy(t.pos.a), [x2,y2] = xy(t.pos.b), f = t.pos.a === t.pos.b ? 0 : t.pos.t / cost[key(t.pos.a,t.pos.b)];
+  return [x1+(x2-x1)*f, y1+(y2-y1)*f];
+}
+function areaGap(area, at) {                               // is there a live offer close enough?
+  return !S.hosp.some(h => h.caps.includes(S.gapType) && offerLeft(h,S.gapType,at) > 0 && travel([[area,0]],h.area).min <= S.gapMax);
+}
+function renderMap() {
+  const gap = S.view === 'gap', t = S.trip, type = gap ? S.gapType : (t ? t.type : S.form.type) || 'stroke', at = gap ? S.gapAt : S.now;
+  let s = `<path class="land" d="M20 900 L48 470 Q78 425 120 420 L190 395 Q222 350 205 325 L160 335 Q118 318 135 262 L150 180 Q128 110 150 -400 L835 -400 Q850 90 838 170 Q868 250 838 350 Q740 375 650 370 Q520 385 430 440 Q380 480 365 900 Z"/>`;
+  for (const [a,b] of ROADS) {
+    const [x1,y1] = xy(a), [x2,y2] = xy(b), k = key(a,b), c = S.closed.has(k), l = `x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"`;
+    s += `<line class="road ${c?'closed':''}" ${l}/>`;
+    if (!gap) s += `<line class="hit" data-act="road" data-k="${k}" ${l}><title>${a} to ${b}: click to ${c?'reopen':'flood'}</title></line>`;
+  }
+  if (!gap) s += `<path class="route" id="route" pointer-events="none"/>`;
+  for (const n in AREAS) {
+    const [x,y] = xy(n), [, ,dx,dy,an] = AREAS[n], can = !gap && !t;
+    if (gap) s += areaGap(n,at) ? `<circle cx="${x}" cy="${y}" r="25" fill="#b3380f" fill-opacity=".28" stroke="#b3380f" stroke-width="2" stroke-dasharray="5 4"/>`
+                                : `<circle cx="${x}" cy="${y}" r="25" fill="#0a7446" fill-opacity=".16"/>`;
+    s += `<g ${can?`class="pick" data-act="pickup" data-n="${n}"`:'pointer-events="none"'}>${S.hosp.some(h=>h.area===n)?'':`<circle class="dot" cx="${x}" cy="${y}" r="6"/>`}
+      ${can?`<circle cx="${x}" cy="${y}" r="15" fill="transparent"/><title>Set the patient location to ${n}</title>`:''}
+      <text class="area" x="${x+dx}" y="${y+dy}" text-anchor="${an}">${n}</text></g>`;
+  }
+  const COL = {live:'#0a7446',unknown:'#5f6872',notready:'#b3380f'};
+  for (const h of S.hosp) {
+    const [x,y] = xy(h.area), cap = h.caps.includes(type), st = status(h,type,at), left = offerLeft(h,type,at);
+    const txt = !cap ? '' : st === 'live' ? `${left} place${left>1?'s':''}` : STATUS_TEXT[st];
+    const mine = t && t.hid === h.id && t.held && !gap;
+    s += `<g class="hosp" data-act="desk" data-id="${h.id}">
+      <rect x="${x-15}" y="${y-15}" width="30" height="30" rx="5" fill="${mine?'#1b57c9':cap?COL[st]:t&&t.hid===h.id?'#16191d':'#b4babf'}" stroke="#fff" stroke-width="2.5"/>
+      <text x="${x}" y="${y+6}">${h.id}</text>
+      <text class="st" x="${x+20}" y="${y-8}" style="text-anchor:start;fill:${mine?'#1b57c9':COL[st]}">${mine?'Matched':txt}</text></g>`;
+  }
+  for (const k of S.closed) { const [a,b] = k.split('|'), p = xy(a), q = xy(b);
+    s += `<text class="floodlab" pointer-events="none" x="${(p[0]+q[0])/2+10}" y="${(p[1]+q[1])/2+5}">Flooded</text>`; }
+  if (!gap) s += `<g id="amb" pointer-events="none"><circle r="17" fill="#ffc629" stroke="#16191d" stroke-width="2.5"/><path d="M-3 -9h6v6h6v6h-6v6h-6v-6h-6v-6h6z" fill="#16191d"/></g>`;
+  $('map').innerHTML = s; moveAmb();
+}
+function moveAmb() {
+  const g = $('amb'); if (!g) return;
+  const t = S.trip, [x,y] = t ? ambXY(t) : xy(S.pickup);
+  g.setAttribute('transform', `translate(${x} ${y})`);
+  const on = t && t.path.length;
+  $('route').setAttribute('d', on ? 'M' + [[x,y], ...t.path.map(xy)].map(p => p.join(' ')).join('L') : '');
+}
+
+function renderCrew() {
+  const t = S.trip, f = S.form;
+  if (!t) {
+    const g = (k, list, cls='') => `<div class="grid ${cls}">` + list.map(([v,l]) => btn('form', l, `data-k="${k}" data-v="${v}" aria-pressed="${f[k]===v}"`, f[k]===v?'on':'')).join('') + '</div>';
+    return `<p class="q">1. Emergency at ${S.pickup}</p>${g('type',Object.entries(TYPES).map(([k,v])=>[k,v.name]))}
+      <p class="q">2. Age</p>${g('age',AGES.map(a=>[a,a]),'three')}
+      <p class="q">3. Condition</p>${g('sev',SEV.map(a=>[a,a]))}
+      ${btn('bypass','Cardiac arrest or blocked airway','','danger bypass')}`;
+  }
+  const h = t.hid && hosp(t.hid), note = t.note ? `<p class="note">${t.note}</p>` : '';
+  if (t.state === 'none') return note + `<div class="dest stop"><p class="say">No hospital matched</p><p class="name">Dispatcher is calling</p><p class="why">Follow the normal 108 procedure.</p></div><div class="row">${btn('new','New trip')}</div>`;
+  if (t.state === 'done') return `<div class="dest"><p class="say">Patient accepted</p><p class="name">${hname(h)}</p><p>${h.area}</p><p class="eta">${Math.round(S.now-t.start)} <small>min from pickup</small></p></div><div class="row">${btn('new','New trip','','primary')}</div>`;
+  if (t.state === 'door') return `<div class="dest ask"><p class="say">At the door</p><p class="name">${hname(h)}</p><p>${h.area}</p></div>
+      <div class="row">${btn('accepted','Accepted','','go')}</div><p class="q">Refused because</p><div class="grid three">${REASONS.map(r=>btn('refused',r,`data-r="${r}"`,'danger')).join('')}</div>`;
+  const nx = t.ranking.find(r => r.id !== t.hid), ask = t.state === 'asking';
+  return `${note}<div class="dest ${ask?'ask':t.bypass?'stop':''}"><p class="say">${ask?'Asking. Keep driving':t.bypass?'Nearest emergency department':'Hospital has said yes'}</p>
+    <p class="name">${hname(h)}</p><p>${h.area}</p><p class="eta"><span id="etaCrew"></span> <small>min</small></p></div>
+    <p class="why"><b>Why:</b> ${t.why}</p>${nx?`<p class="why"><b>Next best:</b> ${hname(hosp(nx.id))}, ${hosp(nx.id).area}</p>`:''}`;
+}
+
+function renderUnder() {
+  if (S.view === 'gap') return renderGap();
+  const t = S.trip;
+  if (t && t.bypass) return '<p class="fine">Matching is skipped for this case. The crew goes straight to the nearest emergency department.</p>';
+  const type = t ? t.type : S.form.type || 'stroke', list = t ? t.ranking : rank(type, [[S.pickup,0]]);
+  const rows = list.map((r,i) => `<tr class="${i===0?'pick1':''}"><td>${hname(hosp(r.id))}, ${hosp(r.id).area}</td><td>${pill(r.st)}</td>
+    <td class="n">${Math.ceil(r.min)} min</td><td class="n">${Math.round(r.p*100)}%</td><td class="n">${Math.ceil(r.exp)} min</td></tr>`).join('');
+  return `<table><thead><tr><th>${TYPES[type].name}: hospitals ranked</th><th>Status</th><th class="n">Drive</th><th class="n">Chance of yes</th><th class="n">Expected time</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="fine">Expected time adds the risk of being refused to the drive. The lowest wins.${t?' Shown as of the last decision.':''}</p>`;
+}
+function renderGap() {
+  const bad = Object.keys(AREAS).filter(a => areaGap(a,S.gapAt)), name = TYPES[S.gapType].name.toLowerCase();
+  const show = bad.includes('Govandi') ? 'Govandi' : bad[0];
+  const ask = S.hosp.filter(h => h.caps.includes(S.gapType) && !offerLeft(h,S.gapType,S.gapAt))
+    .map(h => ({h, n:bad.filter(a => travel([[a,0]],h.area).min <= S.gapMax).length})).sort((a,b) => b.n-a.n)[0];
+  const msg = bad.length
+    ? `<div class="gapmsg"><p>At ${hm(S.gapAt)}, no hospital within ${S.gapMax} minutes of ${show} has a live ${name} offer.${bad.length>1?` ${bad.length} of ${Object.keys(AREAS).length} areas have no cover.`:''}</p>
+       ${ask && ask.n ? btn('askoffer',`Ask Hospital ${ask.h.id}`,`data-id="${ask.h.id}"`,'primary'):''}</div>`
+    : `<div class="gapmsg ok"><p>At ${hm(S.gapAt)}, every area has a live ${name} offer within ${S.gapMax} minutes.</p></div>`;
+  return `<div class="gapctl"><label>Emergency <select data-gap="gapType">${Object.entries(TYPES).map(([k,v])=>`<option value="${k}" ${k===S.gapType?'selected':''}>${v.name}</option>`).join('')}</select></label>
+    <label>Time <input type="range" data-gap="gapAt" min="1080" max="1320" step="30" value="${S.gapAt}"> <b>${hm(S.gapAt)}</b></label>
+    <label>Within <select data-gap="gapMax">${[15,20,25,30].map(m=>`<option ${m===S.gapMax?'selected':''} value="${m}">${m} min</option>`).join('')}</select></label></div>${msg}
+    <p class="fine">Red areas have no cover at this time. Green areas do.</p>`;
+}
+
+function renderDesk() {
+  const h = hosp(S.desk), t = S.trip, here = t && t.hid === h.id && t.state !== 'done';
+  let s = '<div class="tabs">' + S.hosp.map(x => btn('desk',x.id,`data-id="${x.id}" aria-label="Hospital ${x.id}" aria-pressed="${x===h}"`,
+    (x===h?'on ':'') + ((t&&t.hid===x.id&&t.state!=='done')||x.asked?'ping':''))).join('') + '</div>';
+  s += `<p class="hname">${hname(h)}, ${h.area}</p><p class="fine" style="margin-top:2px">Reliability ${Math.round(reliability(h)*100)}%, from ${h.total} past matches</p>`;
+  if (h.asked) s += `<p class="asked">Control room asks: please open a ${TYPES[h.asked].name.toLowerCase()} offer.</p>`;
+  if (here) {
+    const ask = t.state === 'asking';
+    s += `<div class="alert"><header><span>${ask?'Can you take this patient?':t.state==='door'?'Patient at the door':'Patient on the way'}</span>${moving(t)?'<span><span id="etaDesk"></span> min</span>':''}</header><div class="in"><dl>
+      <dt>Trip</dt><dd>${t.code}</dd>`;
+    s += t.bypass ? '<dt>Case</dt><dd>Cardiac arrest or blocked airway</dd></dl>' :
+      `<dt>Case</dt><dd>${TYPES[t.type].name}, ${t.age==='60 +'?'over 60':t.age.toLowerCase()}, ${t.sev.toLowerCase()}</dd><dt>Vitals</dt><dd>${TYPES[t.type].vit}</dd><dt>Needs</dt><dd>${TYPES[t.type].needs}</dd></dl>`;
+    if (!t.bypass && t.state !== 'door') s += `<div class="row">${ask?btn('say yes','We can take them','','go'):''}${btn('withdraw','Cannot take',`data-t="${t.type}"`,'danger')}</div>`;
+    s += '</div></div>';
+  }
+  s += `<div class="icu"><span>ICU places shared by all offers<br><b>${h.icu-h.icuUsed} of ${h.icu} free</b></span><span class="step">${btn('icu','&minus;','data-d="-1" aria-label="Fewer ICU places"')}${btn('icu','+','data-d="1" aria-label="More ICU places"')}</span></div>`;
+  for (const c of h.caps) {
+    const o = h.offers[c], st = status(h,c), left = offerLeft(h,c);
+    const info = st === 'live' ? `Will take ${left} more, until ${hm(o.until)}` : st === 'notready' ? 'Paused by the desk'
+      : o && o.until <= S.now ? `Expired at ${hm(o.until)}` : o ? 'All places used' : 'No offer posted';
+    s += `<div class="offer"><span class="t">${TYPES[c].name}</span>${pill(st)}<span class="s">${info}</span><span class="acts">` +
+      (st === 'live' ? `<span class="step">${btn('count','&minus;',`data-t="${c}" data-d="-1" aria-label="Fewer ${TYPES[c].name} places"`)}${btn('count','+',`data-t="${c}" data-d="1" aria-label="More ${TYPES[c].name} places"`)}</span>${btn('renew','Renew 2 h',`data-t="${c}"`)}${btn('withdraw','Pause',`data-t="${c}"`,'danger')}`
+        : btn('post','Post offer',`data-t="${c}"`)) + '</span></div>';
+  }
+  return s;
+}
+function tickUI() {
+  $('clock').textContent = hm(S.now);
+  const t = S.trip;
+  if (moving(t)) for (const id of ['etaCrew','etaDesk']) if ($(id)) $(id).textContent = Math.ceil(eta(t));
+  moveAmb();
+}
+function render() {
+  const a = document.activeElement, fk = a && a.dataset && (a.dataset.act || a.dataset.gap) ? JSON.stringify(a.dataset) : null;
+  $('crew').innerHTML = renderCrew(); $('desk').innerHTML = renderDesk(); $('under').innerHTML = renderUnder(); renderMap();
+  $('log').innerHTML = S.log.map(l => `<li><time>${l.t}</time><span>${l.msg}</span></li>`).join('') || '<li><time></time><span>No trips yet.</span></li>';
+  $('steps').innerHTML = STEPS.map((x,i) => `<li class="${i+1===S.step?'now':i+1<S.step?'done':''}">${i+1}</li>`).join('');
+  $('caption').textContent = S.step ? STEPS[S.step-1].cap : 'Run the guided demo, or use any screen freely. Click a road to flood it.';
+  $('backBtn').disabled = !S.step; $('nextBtn').textContent = !S.step ? 'Start demo' : S.step < STEPS.length ? 'Next' : 'Restart';
+  $('pauseBtn').textContent = S.paused ? 'Resume' : 'Pause';
+  $('vLive').className = S.view === 'live' ? 'on' : ''; $('vGap').className = S.view === 'gap' ? 'on' : '';
+  $('mapTitle').textContent = S.view === 'gap' ? 'Areas with no cover' : 'Live map';
+  tickUI();
+  if (fk && !document.contains(a)) for (const e of document.querySelectorAll('button,input,select')) if (JSON.stringify(e.dataset) === fk) { e.focus(); break; }
+}
+
+// ---------- Input ----------
+const free = () => { if (S.hold !== null) S.hold = null; };  // a manual action leaves the guided pause
+const ACT = {
+  next(){ if (S.step >= STEPS.length) reset(); else if (!S.step) scene(1); else doStep(S.step+1); },
+  back(){ scene(S.step-1); },
+  pause(){ S.paused = !S.paused; if (!S.paused) free(); },
+  view(d){ S.view = d.v; },
+  desk(d){ S.desk = d.id; },
+  pickup(d){ if (!S.trip) S.pickup = d.n; },
+  road(d){ free(); toggleRoad(d.k); },
+  form(d){ S.form[d.k] = d.v; if (S.form.type && S.form.age && S.form.sev) { free(); startTrip(); } },
+  bypass(){ free(); startTrip(true); },
+  new(){ S.trip = null; S.form = {type:null,age:null,sev:null}; },
+  accepted(){ free(); outcome(true); },
+  refused(d){ free(); outcome(false,d.r); },
+  withdraw(d){ free(); withdraw(S.desk,d.t); },
+  'say yes'(){ const t = S.trip; t.state = 'matched'; t.why = 'The hospital answered yes while you were driving.'; log(`${hname(hosp(t.hid))} said yes. Pre-alert sent.`); },
+  icu(d){ const h = hosp(S.desk); h.icu = Math.max(h.icuUsed, h.icu + +d.d); },
+  count(d){ const o = hosp(S.desk).offers[d.t]; o.count = Math.max(o.used, o.count + +d.d); },
+  renew(d){ const h = hosp(S.desk); h.offers[d.t].until += 120; if (h.asked === d.t) h.asked = null; },
+  post(d){ const h = hosp(S.desk), o = h.offers[d.t]; h.paused[d.t] = false; if (h.asked === d.t) h.asked = null;
+    h.offers[d.t] = {count:(o?o.used:0)+1, used:o?o.used:0, until:Math.ceil(S.now/60)*60+120};
+    log(`${hname(h)} posted a ${TYPES[d.t].name.toLowerCase()} offer until ${hm(h.offers[d.t].until)}.`); },
+  askoffer(d){ hosp(d.id).asked = S.gapType; S.desk = d.id; log(`Control room asked Hospital ${d.id} to open an offer.`); },
+};
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) { ACT[b.dataset.act](b.dataset); render(); } });
+document.addEventListener('input', e => { const g = e.target.dataset.gap; if (g) { S[g] = g === 'gapType' ? e.target.value : +e.target.value; render(); } });
+document.addEventListener('keydown', e => {
+  if (/INPUT|SELECT/.test(e.target.tagName)) return;
+  if (e.key === 'ArrowRight' && S.step < STEPS.length) { ACT.next(); render(); }
+  if (e.key === 'ArrowLeft' && S.step) { ACT.back(); render(); }
+});
+
+let last = 0;
+function frame(ts) {
+  const dt = Math.min(.1, (ts-last)/1000); last = ts;
+  if (!S.paused && moving(S.trip) && S.hold !== 0) {
+    let m = dt * 1.2;                                      // 1 real second = 1.2 simulated minutes
+    if (S.hold !== null) { m = Math.min(m,S.hold); S.hold -= m; if (S.hold < 1e-6) S.hold = 0; }
+    const st = S.trip.state, near = advance(m);
+    if (near || S.trip.state !== st) render(); else tickUI();
+  }
+  requestAnimationFrame(frame);
+}
+
+// Open a fixed moment for screenshots: index.html#step=3 or index.html#gap=20
+reset();
+const q = new URLSearchParams(location.hash.slice(1));
+if (q.has('step')) { scene(+q.get('step')); if (S.hold < 100) flush(); S.hold = 0; }
+if (q.has('gap')) { S.view = 'gap'; S.gapAt = +q.get('gap')*60; }
+render();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
