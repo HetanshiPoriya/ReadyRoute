@@ -692,7 +692,9 @@ def outcome(tid: int, x: OutcomeIn):
         c.execute("insert into outcomes(hospital_id,trip_id,type,from_offer,kept,reason,at) values(%s,%s,%s,%s,%s,%s,%s)",
                   [hid, tid, t["type"], t["held"], x.accepted, "" if x.accepted else x.reason or "No reason", now])
         if x.accepted:
-            c.execute("update trips set state='done',closed=%s,plan=plan+1 where id=%s", [now, tid])
+            if TYPES[t["type"]]["icu"] and not t["icu_held"]:    # no offer was used, but the patient still fills a place
+                t["icu_held"] = bool(c.execute("update hospitals set icu_used=icu_used+1 where id=%s and icu_used<icu", [hid]).rowcount)
+            c.execute("update trips set state='done',closed=%s,icu_held=%s,plan=plan+1 where id=%s", [now, t["icu_held"], tid])
             log(c, "Crew", f"Hospital {hid} accepted {t['code']}." + (" Offer kept." if t["held"] else ""), tid)
             return {"ok": True}
         if not t["bypass"]:
@@ -773,6 +775,14 @@ def speed(x: float):
     clock.set(max(0, min(120, x)))
     bump()
     return {"speed": clock.speed}
+
+
+@app.post("/api/demo/advance/{seconds}")
+def advance(seconds: float):
+    """Move the demo clock forward by hand. Used to record the video."""
+    clock.set(at=clock.now() + timedelta(seconds=max(0, min(600, seconds))))
+    bump()
+    return {"now": clock.now().timestamp()}
 
 
 @app.post("/api/demo/reset")

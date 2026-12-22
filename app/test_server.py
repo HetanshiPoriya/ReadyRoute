@@ -44,6 +44,7 @@ ok("bypass goes to the nearest and uses no place", t["state"] == "bypass" and ne
 arrive(i); C.post(f"/api/trips/{i}/outcome", json=dict(accepted=False, reason="Other")); ok("refused bypass goes to the next nearest", trip(i)["state"] == "bypass" and trip(i)["hospital"] != t["hospital"])
 fresh(); i = new(type="child"); match(i); t = trip(i); ok("no live offer: ask while driving", t["state"] == "asking", t["hospital"])
 C.post(f"/api/trips/{i}/answer/false"); ok("a no moves on", trip(i)["hospital"] != t["hospital"]); C.post(f"/api/trips/{i}/answer/true"); ok("a yes confirms", trip(i)["state"] == "matched" and consistent())
+fresh(); i = new(type="child"); match(i); arrive(i); h = trip(i)["hospital"]; C.post(f"/api/trips/{i}/outcome", json=dict(accepted=True)); ok("accepted without an offer still fills an ICU place", hosp(h)["icuUsed"] == 1 and consistent())
 fresh(); i = new(); match(i); jump(61); ok("not opened in 60 s: automatic call", bool(st()["alerts"][0]["called"]) and not st()["alerts"][0]["escalated"]); jump(61); ok("not opened in 2 min: dispatcher", bool(st()["alerts"][0]["escalated"]))
 ok("silent for 90 s: offline, place kept", trip(i)["offline"] and trip(i)["held"]); jump(3600); ok("offline past arrival + 15 min: place released", trip(i)["state"] == "none" and consistent())
 fresh(); i = new(); match(i); C.post(f"/api/trips/{i}/vitals", json=dict(vitals="BP 170/90")); ok("new vitals are sent", st()["alerts"][-1]["kind"] == "vitals")
