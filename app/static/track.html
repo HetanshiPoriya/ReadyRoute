@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<title>Ambulance arrival</title><link rel="stylesheet" href="/static/rr.css">
+<style>main{max-width:430px;margin:auto;padding:34px 20px}.big{font:700 60px/1 var(--head);margin:18px 0 8px}h1{font-size:28px}</style></head>
+<body><header class="bar"><h1 style="font-size:19px">ReadyRoute</h1></header><main id="m" aria-live="polite"><p>Loading.</p></main>
+<script>
+const m = document.getElementById('m');
+async function go() {
+  try {
+    const r = await fetch('/api/track/' + encodeURIComponent(location.hash.slice(1)));
+    if (!r.ok) { m.innerHTML = '<h1>This link has expired</h1><p>Please call the hospital.</p>'; return; }
+    const t = await r.json(), to = t.hospital ? `Hospital ${t.hospital}, ${t.area}` : '';
+    m.innerHTML = t.state === 'done' ? `<h1>Arrived and accepted</h1><p>${to}</p>` : t.state === 'door' ? `<h1>Arrived at the hospital</h1><p>${to}</p>` : t.minutes === null ? '<h1>Finding a hospital</h1>' : `<h1>Going to ${to}</h1><p class="big">${t.minutes} min</p><p class="fine">The hospital can change on the way. This page updates by itself.</p>`;
+  } catch { m.innerHTML = '<h1>No connection</h1><p>Trying again.</p>'; }
+  setTimeout(go, 3000);
+}
+go();
+</script></body></html>

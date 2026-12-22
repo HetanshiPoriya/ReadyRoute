@@ -1,0 +1,41 @@
+:root{
+  --ink:#16191d; --soft:#555d66; --line:#d5dade; --bg:#eceff1; --panel:#fff;
+  --taxi:#ffc629; --route:#1b57c9; --live:#0a7446; --livebg:#e2f3ea; --ask:#fff4d3; --askink:#7a5600;
+  --unk:#5f6872; --bad:#b3380f; --badbg:#fbe9e2; --flood:#0d7f9e;
+  --head:Bahnschrift,"DIN Alternate","Roboto Condensed","Segoe UI",sans-serif;
+}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{font:15px/1.4 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--panel)}
+h1{font:700 19px/1.2 var(--head)}h2{font:600 17px/1.2 var(--head)}h3{font:600 15px/1.2 var(--head);margin:16px 0 6px}
+button,select,input{font:inherit;color:inherit}
+button{font-weight:600;font-size:14px;line-height:1.2;background:#fff;border:1px solid #9aa3ab;border-radius:6px;padding:8px 11px;cursor:pointer}
+button:hover{background:#f3f5f6}button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--route);outline-offset:1px}
+input,select{background:#fff;border:1px solid #9aa3ab;border-radius:6px;padding:7px 9px;min-width:0}
+.on,.on:hover{background:var(--ink);color:#fff;border-color:var(--ink)}
+.primary{background:var(--taxi);border-color:var(--taxi)}.primary:hover{background:#f2b710}
+.danger{color:var(--bad);border-color:var(--bad)}
+.go{background:var(--live);border-color:var(--live);color:#fff}.go:hover{background:#075c37}
+.link{border:0;background:none;padding:4px 0;color:var(--route);text-decoration:underline}
+.row{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px}.row>button{flex:1}
+.fine{font-size:13.5px;color:var(--soft)}
+.pill{display:inline-block;padding:2px 9px;border-radius:20px;font-weight:600;font-size:13px;white-space:nowrap}
+.pill.live{background:var(--livebg);color:var(--live)}.pill.unknown{background:var(--bg);color:var(--unk)}.pill.notready{background:var(--badbg);color:var(--bad)}
+.note{border:1px solid var(--bad);color:var(--bad);border-radius:6px;padding:8px 10px;margin-bottom:9px;font-weight:600}
+.bar{display:flex;align-items:center;gap:12px;background:var(--ink);color:#fff;padding:9px 14px}
+.bar .t{margin-left:auto;font:600 19px/1 var(--head);font-variant-numeric:tabular-nums}
+#toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,20px);background:var(--ink);color:#fff;padding:10px 16px;border-radius:8px;opacity:0;pointer-events:none;transition:.2s;z-index:3000;max-width:90vw}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+body.down::before{content:"No connection. Showing the last known information.";position:fixed;inset:0 0 auto;background:var(--bad);color:#fff;font-weight:600;padding:7px 14px;z-index:3000;text-align:center}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* map */
+.leaflet-container{font:inherit;background:#dfe6e9}
+.leaflet-control-attribution{font-size:11px!important}
+.tiles{filter:saturate(.55) brightness(1.04) contrast(.95)}
+.hm{position:relative;width:32px;height:32px;border-radius:6px;background:var(--unk);border:2.5px solid #fff;box-shadow:0 1px 5px #0006;color:#fff;display:grid;place-items:center;font:700 17px/1 var(--head)}
+.hm span{position:absolute;left:33px;top:3px;white-space:nowrap;font:600 12.5px/1 "Segoe UI",sans-serif;background:#fff;color:var(--ink);border-radius:4px;padding:4px 6px;box-shadow:0 1px 3px #0004}
+.hm.live{background:var(--live)}.hm.notready{background:var(--bad)}.hm.mine{background:var(--route)}.hm.none{background:#a4abb1}
+.amb{width:38px;height:38px;border-radius:50%;background:var(--taxi);border:2.5px solid var(--ink);display:grid;place-items:center;box-shadow:0 2px 7px #0007}
+.amb.off{opacity:.55}

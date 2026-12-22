@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReadyRoute hospital desk</title><link rel="stylesheet" href="/static/rr.css">
+<style>
+#main{padding:13px;max-width:760px;margin:auto}
+.tabs{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-bottom:12px}.tabs button{padding:8px 0;font:700 16px/1 var(--head);position:relative}
+.ping::after{content:"";position:absolute;top:-4px;right:-3px;width:13px;height:13px;border-radius:50%;background:var(--taxi);border:2px solid #fff}
+.hname{font:700 21px/1.2 var(--head)}
+.alert{border:2px solid var(--ink);border-radius:8px;margin:11px 0;overflow:hidden}
+.alert header{background:var(--taxi);padding:8px 12px;font-weight:600;display:flex;justify-content:space-between}
+.alert .in{padding:10px 12px}.alert dl{display:grid;grid-template-columns:62px 1fr;gap:3px 8px}.alert dt{color:var(--soft)}.alert dd{margin:0}
+.warn{color:var(--bad);font-weight:600;margin-top:7px}
+.icu{display:flex;justify-content:space-between;align-items:center;margin:10px 0;padding:8px 10px;background:var(--bg);border-radius:6px}
+.asked{background:var(--ask);border-radius:6px;padding:9px 11px;margin:9px 0;font-weight:600}
+.offer{border-top:1px solid var(--line);padding:9px 0;display:grid;grid-template-columns:1fr auto;gap:4px 8px;align-items:center}
+.offer .t{font-weight:600}.offer .s{font-size:13.5px;color:var(--soft);grid-column:1/-1}.offer .a{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}.offer .a button{padding:6px 10px;font-size:13.5px}
+.sm{width:30px;height:30px;padding:0!important}
+</style></head><body>
+<header class="bar"><h1>Hospital desk</h1><span class="t" id="clock"></span></header><main id="main"></main>
+<script src="/static/rr.js"></script><script>
+const follow = !location.hash; let desk = location.hash.slice(1) || 'A', seen = '';
+const KIND = {request:'Can you take this patient?', prealert:'Patient on the way', phone:'Patient on the way', none:'Patient on the way'};
+function render() {
+  const s = RR.s, act = s.trips.filter(t => [...MOVING,'door'].includes(t.state));
+  if (follow && act[0]) { const k = act[0].id + act[0].hospital; if (k !== seen) { seen = k; desk = act[0].hospital; } }
+  const h = RR.hosp(desk) || s.hospitals[0], now = RR.now();
+  let x = '<nav class="tabs" aria-label="Hospitals">' + s.hospitals.map(o => btn('desk', o.id, {id:o.id}, (o === h ? 'on ' : '') + (act.some(t => t.hospital === o.id) || o.asks.length ? 'ping' : ''))).join('') + '</nav>';
+  x += `<p class="hname">Hospital ${h.id}, ${h.area}</p><p class="fine">Reliability ${Math.round(h.rel*100)}%, from ${h.matches} past matches</p>`;
+  for (const a of h.asks) x += `<p class="asked">Control room asks: please open a ${s.types[a].name.toLowerCase()} offer.</p>`;
+  for (const t of act.filter(t => t.hospital === h.id)) {
+    const al = s.alerts.filter(a => a.trip === t.id && a.hospital === h.id && !a.cancelled), first = al.find(a => ['request','prealert','phone'].includes(a.kind)), ask = t.state === 'asking';
+    const last = al[al.length-1], shown = first && first.opened, near = al.some(a => a.kind === 'near') && t.state !== 'door';
+    x += `<section class="alert"><header><span>${t.state === 'door' ? 'Patient at the door' : near ? '5 minutes away. Team to the door' : KIND[ask ? 'request' : 'prealert']}</span>${t.state === 'door' ? '' : `<span data-eta="${t.id}">${RR.mins(t)} min</span>`}</header><div class="in">`;
+    if (!shown) x += `<p>${t.code}, ${t.bypass ? 'cardiac arrest or blocked airway' : s.types[t.type].name.toLowerCase()}</p>${first && first.called ? '<p class="warn">Not opened for 60 seconds. Automatic call placed (simulated).</p>' : ''}<div class="row">${btn('open','Open alert',{id:first ? first.id : 0},'primary')}</div>`;
+    else {
+      x += `<dl><dt>Trip</dt><dd>${t.code}</dd><dt>Case</dt><dd>${t.bypass ? 'Cardiac arrest or blocked airway' : `${s.types[t.type].name}, ${t.age === '60 +' ? 'over 60' : esc(t.age.toLowerCase())}, ${esc(t.severity.toLowerCase())}`}</dd><dt>Vitals</dt><dd>${esc(t.vitals) || 'Not sent yet'}${last && last.kind === 'vitals' ? ' <b>(new)</b>' : ''}</dd>${t.bypass ? '' : `<dt>Needs</dt><dd>${s.types[t.type].needs}</dd>`}</dl>`;
+      if (t.offline) x += '<p class="warn">The ambulance has no signal. Time shown is an estimate.</p>';
+      if (!t.bypass && t.state !== 'door') x += `<div class="row">${ask ? btn('yes','We can take them',{id:t.id},'go') : ''}${btn('withdraw','Cannot take',{t:t.type},'danger')}</div>`;
+    }
+    x += '</div></section>';
+  }
+  x += `<div class="icu"><span>ICU places shared by all offers<br><b>${h.icu-h.icuUsed} of ${h.icu} free</b></span><span>${btn('icu','&minus;',{d:-1},'sm')} ${btn('icu','+',{d:1},'sm')}</span></div>`;
+  for (const c of h.caps) {
+    const o = h.offers[c], st = RR.status(h, c), left = RR.left(h, c), places = o ? o.count - o.used : 0;
+    const info = st === 'live' ? `Will take ${left} more, until ${RR.hm(o.expires)}${o.conditions ? '. ' + esc(o.conditions) : ''}` : st === 'notready' ? 'Paused by the desk' : !o ? 'No offer posted' : o.expires <= now ? `Expired at ${RR.hm(o.expires)}` : 'All places used';
+    x += `<div class="offer"><span class="t">${s.types[c].name}</span>${pill(st)}<span class="s">${info}</span><span class="a">` + (st === 'live'
+      ? btn('count','&minus;',{t:c,n:Math.max(0,places-1)},'sm') + btn('count','+',{t:c,n:places+1},'sm') + btn('renew','Renew 2 h',{t:c,n:places}) + btn('withdraw','Pause',{t:c},'danger') : btn('post','Post offer',{t:c})) + '</span></div>';
+  }
+  setHTML($('main'), x);
+}
+const offer = (t, body) => { const o = (RR.hosp(desk).offers[t] || {}); return RR.send('PUT', `/api/hospitals/${desk}/offers/${t}`, {conditions:o.conditions || '', ...body}); };
+actions({
+  desk(d) { desk = d.id; if (!follow) location.hash = desk; render(); },
+  open(d) { return RR.send('POST', `/api/alerts/${d.id}/open`); },
+  yes(d) { return RR.send('POST', `/api/trips/${d.id}/answer/true`); },
+  withdraw(d) { return RR.send('POST', `/api/hospitals/${desk}/withdraw/${d.t}`); },
+  icu(d) { return RR.send('POST', `/api/hospitals/${desk}/icu/${d.d}`); },
+  count(d) { return offer(d.t, {places:+d.n}); }, renew(d) { return offer(d.t, {places:+d.n, hours:2}); }, post(d) { return offer(d.t, {places:1, hours:2}); },
+});
+let sec = 0;
+RR.onchange = render;
+RR.ontick = () => { $('clock').textContent = RR.hm(RR.now()); for (const e of document.querySelectorAll('[data-eta]')) { const t = RR.trip(+e.dataset.eta), m = t && RR.mins(t) + ' min'; if (t && e.textContent !== m) e.textContent = m; } const n = Math.floor(RR.now()/60); if (n !== sec) { sec = n; render(); } };
+RR.run();
+</script></body></html>

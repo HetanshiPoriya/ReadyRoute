@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReadyRoute crew</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="/static/rr.css">
+<style>
+body{display:flex;flex-direction:column;min-height:100%;height:auto}
+#mapbox{height:210px;flex:none;position:relative}#map{position:absolute;inset:0}
+body.idle #mapbox{display:none}
+#main{padding:13px;flex:1}
+.q{font-weight:600;margin:13px 0 6px}.q:first-child{margin-top:0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}.grid.three{grid-template-columns:repeat(3,1fr)}.grid button{min-height:44px}
+.bypass{width:100%;min-height:48px;margin-top:16px}
+.place{display:flex;gap:6px}.place select{flex:1}
+.dest{background:var(--livebg);border-radius:8px;padding:12px 13px;display:grid;grid-template-columns:1fr auto;align-items:end}
+.dest .say{font-weight:600;color:var(--live);grid-column:1/-1}.dest.ask{background:var(--ask)}.dest.ask .say{color:var(--askink)}.dest.stop{background:var(--badbg)}.dest.stop .say{color:var(--bad)}
+.dest .name{font:700 27px/1.15 var(--head)}
+.eta{font:700 42px/1 var(--head);font-variant-numeric:tabular-nums}.eta small{font-size:16px}
+.p{margin-top:10px}.v{display:flex;gap:6px;margin-top:5px}.v input{flex:1}
+details{margin-top:12px;border-top:1px solid var(--line);padding-top:9px}summary{cursor:pointer;font-weight:600}
+.off{background:var(--ink);color:#fff;border-radius:6px;padding:8px 10px;margin-bottom:9px;font-weight:600}
+</style></head>
+<body class="idle">
+<header class="bar"><h1>Ambulance crew</h1><span class="t" id="clock"></span></header>
+<div id="mapbox"><div id="map"></div></div>
+<main id="main"></main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="/static/rr.js"></script>
+<script>
+const AGES = ['Child','Adult','60 +'], SEV = ['Stable','Critical'], REASONS = ['ICU full','Doctor away','Machine down'], WHY = ['Family wish','Knows patient','Closer now'];
+let f = {place:'Kurla', type:null, age:null, severity:null}, id = +sessionStorage.trip || null, gps = null, other = false;
+let map, line, amb, dest;
+const pick = (k, list, cls = '') => `<div class="grid ${cls}">` + list.map(([v,l]) => btn('form', l, {k, v}, f[k] === v ? 'on' : '')).join('') + '</div>';
+const key = () => (crypto.randomUUID ? crypto.randomUUID() : 'k' + Date.now() + Math.random());
+
+async function begin(bypass) {
+  const t = await RR.send('POST', '/api/trips', {...f, type:f.type || 'cardiac', age:f.age || '', severity:f.severity || '', bypass, ...(gps || {}), place: gps ? 'phone location' : f.place});
+  if (!t) return;
+  id = sessionStorage.trip = t.id; other = false;
+  await RR.send('POST', `/api/trips/${id}/match`, {key:key(), plan:0});
+}
+const mine = () => id && RR.s.trips.find(t => t.id === id);
+
+function render() {
+  const t = mine(), main = $('main');
+  if (id && !t) { id = null; delete sessionStorage.trip; }
+  const moving = t && MOVING.includes(t.state);
+  document.body.classList.toggle('idle', !moving);
+  if (!t) return setHTML(main, `<p class="q">Where</p><div class="place"><select data-f="place" aria-label="Place">${Object.keys(RR.s.areas).sort().map(a => `<option ${a === f.place && !gps ? 'selected' : ''}>${a}</option>`).join('')}${gps ? '<option selected>Phone location</option>' : ''}</select>${btn('gps','Use my location')}</div>
+    <p class="q">1. Emergency</p>${pick('type', Object.entries(RR.s.types).map(([k,v]) => [k, v.name]))}
+    <p class="q">2. Age</p>${pick('age', AGES.map(a => [a,a]), 'three')}<p class="q">3. Condition</p>${pick('severity', SEV.map(a => [a,a]))}
+    ${btn('bypass','Cardiac arrest or blocked airway',{},'danger bypass')}`);
+  const h = t.hospital && RR.hosp(t.hospital), note = (RR.offline ? '<p class="off">No signal. Keep driving to this hospital.</p>' : '') + (t.note ? `<p class="note">${esc(t.note)}</p>` : '');
+  if (t.state === 'none' || t.state === 'new') return setHTML(main, note + `<div class="dest stop"><p class="say">No hospital matched</p><p class="name">The dispatcher will call you</p></div><p class="p">Follow the normal 108 procedure.</p><div class="row">${btn('new','New trip')}</div>`);
+  if (t.state === 'done') return setHTML(main, `<div class="dest"><p class="say">Patient accepted</p><p class="name">Hospital ${h.id}<br>${h.area}</p><p class="eta">${Math.round((t.closed - t.created)/60)} <small>min</small></p></div><p class="p fine">Time from pickup to acceptance.</p><div class="row">${btn('new','New trip',{},'primary')}</div>`);
+  if (t.state === 'door') return setHTML(main, `<div class="dest ask"><p class="say">At the door</p><p class="name">Hospital ${h.id}<br>${h.area}</p></div><div class="row">${btn('ok','Accepted',{},'go')}</div>
+    <p class="q">Refused because</p><div class="grid three">${REASONS.map(r => btn('no', r, {r}, 'danger')).join('')}</div>`);
+  const ask = t.state === 'asking', nx = t.ranking.find(r => r.id !== t.hospital);
+  setHTML(main, `${note}<div class="dest ${ask ? 'ask' : t.bypass ? 'stop' : ''}"><p class="say">${ask ? 'Asking the hospital. Keep driving' : t.bypass ? 'Nearest emergency department' : 'Hospital has said yes'}</p>
+    <p class="name">Hospital ${h.id}<br>${h.area}</p><p class="eta"><span id="eta">${RR.mins(t)}</span> <small>min</small></p></div>
+    <p class="p"><b>Why:</b> ${esc(t.why)}</p>${nx ? `<p class="p"><b>Next best:</b> Hospital ${nx.id}, ${nx.area}</p>` : ''}
+    <div class="v"><input id="vit" data-i="vit" maxlength="80" aria-label="Vitals" placeholder="Vitals, e.g. BP 170/95, SpO2 94%" value="${esc(t.vitals)}">${btn('vitals','Send')}</div>
+    <details ${other ? 'open' : ''} id="more"><summary>More</summary>
+      <p class="q">Go to another hospital</p><div class="place"><select id="oh" aria-label="Hospital">${RR.s.hospitals.filter(x => x.id !== t.hospital).map(x => `<option value="${x.id}">Hospital ${x.id}, ${x.area}</option>`).join('')}</select><select id="or" aria-label="Reason">${WHY.map(w => `<option>${w}</option>`).join('')}</select>${btn('choose','Change')}</div>
+      <div class="row">${btn('family','Copy family link')}${btn('signal', RR.offline ? 'Signal is back' : 'Simulate no signal')}</div></details>`);
+}
+function draw() {
+  $('clock').textContent = RR.hm(RR.now());
+  const t = mine(); if (!t || !MOVING.includes(t.state)) return;
+  if (!map) { map = makeMap('map'); line = L.polyline([], {color:'#1b57c9', weight:6}).addTo(map); amb = L.marker(t.at, {icon:ambIcon, zIndexOffset:500}).addTo(map); }
+  const p = RR.pos(t), h = RR.hosp(t.hospital);
+  if (p.ahead.length) line.setLatLngs(p.ahead); amb.setLatLng(p.at);
+  if (!dest || dest.h !== h.id) { dest && dest.remove(); dest = L.marker([h.lat,h.lon], {icon:hospIcon(h,'mine')}).addTo(map); dest.h = h.id; }
+  const stamp = t.id + ':' + t.plan; if (map.stamp !== stamp && $('map').offsetHeight) { map.stamp = stamp; map.invalidateSize({animate:false}); map.fitBounds(L.latLngBounds([p.at,[h.lat,h.lon],...p.ahead]), {padding:[26,26], animate:false}); }
+  const e = $('eta'), m = String(RR.mins(t)); if (e && e.textContent !== m) e.textContent = m;
+}
+actions({
+  form(d) { f[d.k] = d.v; render(); if (f.type && f.age && f.severity) return begin(false); },
+  bypass() { return begin(true); },
+  gps() { if (!navigator.geolocation) return toast('This phone does not share its location.'); return new Promise(r => navigator.geolocation.getCurrentPosition(p => { gps = {lat:p.coords.latitude, lon:p.coords.longitude}; render(); r(); }, () => { toast('Location is not available. Choose a place instead.'); r(); }, {timeout:8000})); },
+  new() { id = null; delete sessionStorage.trip; f = {place:f.place, type:null, age:null, severity:null}; render(); },
+  ok() { return RR.send('POST', `/api/trips/${id}/outcome`, {accepted:true}); },
+  no(d) { return RR.send('POST', `/api/trips/${id}/outcome`, {accepted:false, reason:d.r}); },
+  async vitals() { if (await RR.send('POST', `/api/trips/${id}/vitals`, {vitals:$('vit').value})) toast('Vitals sent to the hospital.'); },
+  choose() { other = false; return RR.send('POST', `/api/trips/${id}/choose`, {hospital:$('oh').value, reason:$('or').value}); },
+  async family() { const u = `${location.origin}/track#${mine().track}`; try { await navigator.clipboard.writeText(u); toast('Family link copied.'); } catch { prompt('Family link', u); } },
+  signal() { RR.offline = !RR.offline; render(); },
+});
+document.addEventListener('change', e => { if (e.target.dataset.f) { f.place = e.target.value; gps = null; } });
+document.addEventListener('toggle', e => { if (e.target.id === 'more') other = e.target.open; }, true);
+setInterval(() => { const t = RR.s && mine(); if (t && !RR.offline && MOVING.includes(t.state)) fetch(`/api/trips/${id}/ping`, {method:'POST'}).catch(() => {}); }, 700);
+RR.onchange = render; RR.ontick = draw; RR.run();
+</script></body></html>

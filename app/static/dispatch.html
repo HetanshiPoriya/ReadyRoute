@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReadyRoute control room</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="/static/rr.css">
+<style>
+body{display:flex;flex-direction:column;height:100%}
+.bar button{padding:6px 11px;color:var(--ink)}.bar .on{background:var(--taxi);border-color:var(--taxi);color:var(--ink)}
+.seg{display:flex;gap:5px}
+#mapbox{flex:1;min-height:230px;position:relative}#map{position:absolute;inset:0}
+#panel{flex:none;height:272px;overflow:auto;padding:10px 14px;border-top:1px solid var(--line)}
+.two{display:grid;grid-template-columns:1.55fr 1fr;gap:20px}@media(max-width:760px){.two{grid-template-columns:1fr}#panel{height:300px}}
+table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:left;font-weight:600;color:var(--soft);font-size:13px;padding:3px 7px}td{padding:5px 7px;border-top:1px solid var(--line)}
+.n{text-align:right;font-variant-numeric:tabular-nums}tr.top td{background:var(--livebg);font-weight:600}tr.top .pill{background:#fff}
+.ex{background:var(--badbg);border-radius:6px;padding:8px 10px;margin-bottom:7px;display:flex;gap:10px;align-items:center;justify-content:space-between}.ex p{font-weight:600}.ex div{display:flex;gap:6px;flex:none}
+#log{list-style:none;padding:0;font-size:13.5px}#log li{display:grid;grid-template-columns:42px 1fr;padding:3px 0;border-top:1px solid var(--line)}#log time{color:var(--soft)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-bottom:9px}.ctl input[type=range]{width:210px;padding:0;accent-color:var(--ink);vertical-align:middle}
+.msg{display:flex;gap:14px;align-items:center;justify-content:space-between;background:var(--badbg);border-radius:6px;padding:10px 12px;font-size:16px;font-weight:600}.msg.ok{background:var(--livebg)}.msg button{flex:none}
+.hint{position:absolute;z-index:900;top:10px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:7px 13px;border-radius:6px;font-weight:600;display:none}
+body.flooding .hint{display:block}body.flooding #map{cursor:crosshair}
+.fl{background:#fff;color:#07586e;font:600 12.5px/1 "Segoe UI";border-radius:4px;padding:4px 6px;box-shadow:0 1px 3px #0004;white-space:nowrap;width:max-content}
+.ar{font:600 12px/1 "Segoe UI";color:var(--ink);text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff;white-space:nowrap;transform:translate(-50%,-50%);width:max-content}
+</style></head><body>
+<header class="bar"><h1>Control room</h1><div class="seg"><button data-act="view" data-v="live" id="v-live">Live map</button><button data-act="view" data-v="gap" id="v-gap">Gap map</button><button data-act="flood" id="floodBtn">Report flood</button></div><span class="t" id="clock"></span></header>
+<div id="mapbox"><div id="map"></div><p class="hint">Click the flooded place on the map</p></div>
+<section id="panel"></section>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="/static/rr.js"></script><script>
+let view = 'live', g = {type:'stroke', at:null, max:25}, flooding = false;
+const map = makeMap('map'), hLayer = L.layerGroup().addTo(map), fLayer = L.layerGroup().addTo(map), gLayer = L.layerGroup().addTo(map), trips = {};
+let touched = false; const fit = () => { if (!touched) { map.invalidateSize({animate:false}); map.fitBounds([[19.0,72.822],[19.122,72.935]], {padding:[16,16], animate:false}); } };
+new ResizeObserver(() => setTimeout(fit)).observe($('mapbox')); for (const e of ['wheel','pointerdown']) $('map').addEventListener(e, () => touched = true);
+const cur = () => RR.s.trips.find(t => [...MOVING,'door'].includes(t.state));
+const uncovered = (a, at = g.at) => !RR.s.hospitals.some(h => h.caps.includes(g.type) && RR.left(h, g.type, at) > 0 && RR.s.cover[a][h.id] !== null && RR.s.cover[a][h.id] <= g.max);
+
+function render() {
+  const s = RR.s, t = cur(), gap = view === 'gap';
+  if (g.at === null) g.at = Math.ceil(s.now/1800)*1800;
+  for (const v of ['live','gap']) $('v-'+v).className = v === view ? 'on' : '';
+  const type = gap ? g.type : t ? t.type : 'stroke', at = gap ? g.at : RR.now();
+  const sig = JSON.stringify([view, type, gap && [g, s.cover], s.hospitals.map(h => [RR.status(h,type,at), RR.left(h,type,at)]), t && [t.hospital, t.state, t.bypass], s.closures]);
+  if (sig !== map.sig) {
+    map.sig = sig; hLayer.clearLayers(); fLayer.clearLayers(); gLayer.clearLayers();
+    for (const h of s.hospitals) {
+      const cap = h.caps.includes(type), st = RR.status(h,type,at), n = RR.left(h,type,at), my = !gap && t && t.hospital === h.id;
+      L.marker([h.lat,h.lon], {icon:hospIcon(h, my ? 'mine' : cap ? st : 'none', my ? (t.state === 'asking' ? 'Asking' : t.bypass ? 'Nearest' : 'Matched') : !cap ? '' : st === 'live' ? `${n} place${n > 1 ? 's' : ''}` : STATUS[st]), title:`Hospital ${h.id}, ${h.area}`}).addTo(hLayer);
+    }
+    for (const c of s.closures) {
+      L.circle([c.lat,c.lon], {radius:c.radius, color:'#0d7f9e', weight:3, fillOpacity:.35}).addTo(fLayer);
+      L.marker([c.lat,c.lon], {icon:L.divIcon({className:'', iconSize:null, iconAnchor:[-14,10], html:`<div class="fl">Flooded</div>`})}).addTo(fLayer);
+    }
+    if (gap) for (const [a,p] of Object.entries(s.areas)) {
+      const bad = uncovered(a);
+      L.circle(p, {radius:620, color:bad ? '#b3380f' : '#0a7446', weight:bad ? 2 : 1, dashArray:bad ? '5 5' : null, fillOpacity:bad ? .33 : .2, interactive:false}).addTo(gLayer);
+      if (!s.hospitals.some(h => h.area === a)) L.marker(p, {interactive:false, icon:L.divIcon({className:'', iconSize:null, html:`<div class="ar">${a}</div>`})}).addTo(gLayer);
+    }
+  }
+  setHTML($('panel'), gap ? gapPanel() : livePanel(t));
+}
+function livePanel(t) {
+  const s = RR.s, ex = [];
+  for (const x of s.trips) {
+    if (x.state === 'none') ex.push([`${x.code} has no hospital. Phone the crew.`, '']);
+    if (x.offline && MOVING.includes(x.state)) ex.push([`${x.code} is offline. Phone the crew. Its place is kept.`, '']);
+    if (![...MOVING].includes(x.state)) continue;
+    const a = s.alerts.find(a => a.trip === x.id && a.hospital === x.hospital && !a.cancelled && a.escalated);
+    if (x.state === 'asking' && a) ex.push([`Hospital ${x.hospital} has not answered about ${x.code}.`, btn('yes','They said yes',{id:x.id}) + btn('no','They said no',{id:x.id})]);
+    else if (a && !a.opened) ex.push([`Hospital ${x.hospital} has not opened the alert for ${x.code}.`, btn('phoned','I phoned them',{id:a.id})]);
+  }
+  const rows = t && t.ranking.length ? `<table><thead><tr><th>${t.code}, ${t.bypass ? 'cardiac arrest' : s.types[t.type].name.toLowerCase()}: hospitals ranked</th><th>Status</th><th class="n">Drive</th><th class="n">Chance of yes</th><th class="n">Expected</th></tr></thead><tbody>${t.ranking.slice(0,5).map(r => `<tr class="${r.id === t.hospital ? 'top' : ''}"><td>Hospital ${r.id}, ${r.area}</td><td>${pill(r.st)}</td><td class="n">${Math.ceil(r.go/60)} min</td><td class="n">${Math.round(r.p*100)}%</td><td class="n">${Math.ceil(r.exp/60)} min</td></tr>`).join('')}</tbody></table><p class="fine" style="margin-top:5px">Expected time adds the risk of being refused to the drive. The lowest wins.</p>` : '<p class="fine">No ambulance is on the road.</p>';
+  const cl = s.closures.length ? `<h3>Closed roads</h3>${s.closures.map(c => `<div class="row" style="align-items:center;margin-top:4px"><span style="flex:1">${esc(c.name)}</span><span>${btn('reopen','Reopen',{id:c.id})}</span></div>`).join('')}` : '';
+  const rs = s.reasons.length ? `<h3>Refusal reasons</h3><p>${s.reasons.map(r => `${esc(r.reason)}: ${r.n}`).join(', ')}</p>` : '';
+  return `<div class="two"><div>${ex.map(([m,b]) => `<div class="ex"><p>${m}</p><div>${b}</div></div>`).join('')}${rows}${cl}${rs}</div>
+    <div><h2>Activity</h2><ol id="log" style="margin-top:5px">${s.events.slice(0,18).map(e => `<li><time>${RR.hm(e.at)}</time><span>${esc(e.msg)}</span></li>`).join('')}</ol></div></div>`;
+}
+function gapPanel() {
+  const s = RR.s, all = Object.keys(s.areas), bad = all.filter(a => uncovered(a)), name = s.types[g.type].name.toLowerCase(), show = bad.includes('Govandi') ? 'Govandi' : bad[0], base = Math.ceil(s.now/1800)*1800;
+  const ask = s.hospitals.filter(h => h.caps.includes(g.type) && !RR.left(h,g.type,g.at)).map(h => ({h, n:bad.filter(a => s.cover[a][h.id] !== null && s.cover[a][h.id] <= g.max).length})).sort((a,b) => b.n - a.n)[0];
+  return `<div class="ctl"><label>Emergency <select data-g="type">${Object.entries(s.types).map(([k,v]) => `<option value="${k}" ${k === g.type ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label>
+    <label>Time <input type="range" data-g="at" min="${base}" max="${base+4*3600}" step="1800" value="${g.at}"> <b>${RR.hm(g.at)}</b></label>
+    <label>Within <select data-g="max">${[10,15,20,25,30].map(m => `<option value="${m}" ${m === g.max ? 'selected' : ''}>${m} min</option>`).join('')}</select></label></div>` +
+    (bad.length ? `<div class="msg"><span>At ${RR.hm(g.at)}, no hospital within ${g.max} minutes of ${show} has a live ${name} offer. ${bad.length} of ${all.length} areas have no cover.</span>${ask && ask.n ? (ask.h.asks.includes(g.type) ? `<span>Hospital ${ask.h.id} asked</span>` : btn('ask',`Ask Hospital ${ask.h.id}`,{id:ask.h.id},'primary')) : ''}</div>`
+      : `<div class="msg ok"><span>At ${RR.hm(g.at)}, every area has a live ${name} offer within ${g.max} minutes.</span></div>`) + '<p class="fine" style="margin-top:7px">Red areas have no cover at this time. Green areas do.</p>';
+}
+function draw() {
+  $('clock').textContent = RR.hm(RR.now());
+  const on = new Set();
+  if (view === 'live') for (const t of RR.s.trips.filter(t => [...MOVING,'door'].includes(t.state))) {
+    on.add(t.id); const p = RR.pos(t);
+    const x = trips[t.id] ??= {line:L.polyline([], {color:'#1b57c9', weight:6, opacity:.9}).addTo(map), amb:L.marker(p.at, {icon:ambIcon, zIndexOffset:500}).addTo(map)};
+    x.line.setLatLngs(p.ahead); x.amb.setLatLng(p.at);
+  }
+  for (const k in trips) if (!on.has(+k)) { trips[k].line.remove(); trips[k].amb.remove(); delete trips[k]; }
+}
+map.on('click', e => {
+  if (!flooding) return; flooding = false; document.body.classList.remove('flooding'); $('floodBtn').className = '';
+  const near = Object.entries(RR.s.areas).map(([a,p]) => [a, map.distance(p, e.latlng)]).sort((a,b) => a[1]-b[1])[0][0];
+  RR.send('POST', '/api/closures', {name:near, lat:e.latlng.lat, lon:e.latlng.lng});
+});
+actions({
+  view(d) { view = d.v; render(); }, flood() { flooding = !flooding; view = 'live'; document.body.classList.toggle('flooding', flooding); render(); $('floodBtn').className = flooding ? 'on' : ''; },
+  reopen(d) { return RR.send('DELETE', `/api/closures/${d.id}`); }, ask(d) { return RR.send('POST', `/api/hospitals/${d.id}/ask/${g.type}`); },
+  yes(d) { return RR.send('POST', `/api/trips/${d.id}/answer/true`); }, no(d) { return RR.send('POST', `/api/trips/${d.id}/answer/false`); }, phoned(d) { return RR.send('POST', `/api/alerts/${d.id}/open?by=dispatcher`); },
+});
+document.addEventListener('input', e => { const k = e.target.dataset.g; if (k) { g[k] = k === 'type' ? e.target.value : +e.target.value; render(); } });
+let m0 = 0;
+RR.onchange = render; RR.ontick = () => { draw(); const n = Math.floor(RR.now()/60); if (n !== m0) { m0 = n; render(); } }; RR.run();
+</script></body></html>
