@@ -272,7 +272,10 @@ def decide(tid, note="", only=None, key=None, plan=None, exclude=None, reason=""
             t = c.execute("select * from trips where id=%s", [tid]).fetchone()
             if not t:
                 raise HTTPException(404, "No such trip")
-            if t["state"] in ("done",) or (plan is not None and plan != t["plan"]):
+            if t["state"] == "done" or (plan is not None and plan != t["plan"]):
+                # The same request may have finished a moment ago: then give its answer, not "stale".
+                if key and (old := c.execute("select reply from requests where key=%s", [key]).fetchone()):
+                    return old["reply"]
                 return dict(trip=tid, plan=t["plan"], hospital=t["hospital_id"], stale=True)
             if exclude and exclude not in t["excluded"]:
                 t["excluded"] = t["excluded"] + [exclude]
@@ -556,7 +559,7 @@ def put_offer(hid: str, typ: str, o: OfferIn):
                      on conflict(hospital_id,type) do update set count=offers.used+excluded.count,expires=excluded.expires,
                      paused=false,conditions=excluded.conditions""", [hid, typ, o.places, until, o.conditions])
         c.execute("delete from asks where hospital_id=%s and type=%s", [hid, typ])
-        log(c, f"Hospital {hid}", f"Offer: up to {o.places} {name} until {until.astimezone(IST):%H:%M}.")
+        log(c, f"Hospital {hid}", f"Hospital {hid} offers up to {o.places} {name} until {until.astimezone(IST):%H:%M}.")
     reconsider()
     return {"ok": True}
 
@@ -568,7 +571,7 @@ def withdraw(hid: str, typ: str):
         need(c.execute("select 1 from hospitals where id=%s for update", [hid]).fetchone(), "hospital")
         c.execute("""insert into offers(hospital_id,type,count,expires,paused) values(%s,%s,0,%s,true)
                      on conflict(hospital_id,type) do update set paused=true""", [hid, typ, clock.now()])
-        log(c, f"Hospital {hid}", f"Cannot take {name} patients now.")
+        log(c, f"Hospital {hid}", f"Hospital {hid} cannot take {name} patients now.")
     with pool.get() as c:                                    # same lock as a match, so no ambulance is missed
         hit = active(c, "and hospital_id=%s and type=%s and not bypass", [hid, typ])
     for t in hit:
@@ -589,7 +592,7 @@ def open_alert(aid: int, by: str = "desk"):
         a = need(c.execute("update alerts set opened=%s where id=%s and opened is null returning *", [clock.now(), aid]).fetchone()
                  or c.execute("select * from alerts where id=%s", [aid]).fetchone(), "alert")
         log(c, "Dispatcher" if by == "dispatcher" else f"Hospital {a['hospital_id']}",
-            f"Told Hospital {a['hospital_id']} by phone." if by == "dispatcher" else "Opened the alert.", a["trip_id"])
+            f"Told Hospital {a['hospital_id']} by phone." if by == "dispatcher" else f"Hospital {a['hospital_id']} opened the alert.", a["trip_id"])
     return {"ok": True}
 
 
@@ -612,7 +615,7 @@ def answer(tid: int, yes: bool):
             c.execute("update hospitals set icu_used=icu_used+1 where id=%s", [h["id"]])
         c.execute("update trips set state='matched',icu_held=%s,plan=plan+1,note='',why='The hospital said yes while you were driving.' where id=%s", [take, tid])
         c.execute("update alerts set opened=coalesce(opened,%s) where trip_id=%s and hospital_id=%s", [clock.now(), tid, h["id"]])
-        log(c, f"Hospital {h['id']}", f"Yes to {t['code']}.", tid)
+        log(c, f"Hospital {h['id']}", f"Hospital {h['id']} said yes to {t['code']}.", tid)
     return {"ok": True}
 
 

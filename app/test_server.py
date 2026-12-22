@@ -60,9 +60,12 @@ n = sql("select count(*) n from trips where held")[0]["n"]; ok("200 ambulances, 
 fresh(); c.execute(only); c.execute("update hospitals set icu=1 where id='A'"); ids = [new(type="stroke" if k % 2 else "trauma") for k in range(100)]
 with ThreadPoolExecutor(24) as ex: list(ex.map(match, ids))
 n = sql("select count(*) n from trips where held")[0]["n"]; ok("4 places, 1 ICU bed, 100 ambulances: exactly 1 matched", n == 1 and consistent(), n)
-fresh(); i = new()
-with ThreadPoolExecutor(24) as ex: rs = list(ex.map(lambda _: match(i, "one-key-only"), range(40)))
-ok("same request 40 times: 1 place used", len({str(x) for x in rs}) == 1 and sql("select sum(used) n from offers")[0]["n"] == 1)
+good = 0
+for _ in range(15):
+    fresh(); i = new()
+    with ThreadPoolExecutor(24) as ex: rs = list(ex.map(lambda _: match(i, "one-key-only"), range(40)))
+    good += len({str(sorted(x.items())) for x in rs}) == 1 and sql("select sum(used) n from offers")[0]["n"] == 1
+ok("same request 40 times at once, 15 rounds: same answer, 1 place used", good == 15, good)
 fresh(); c.execute("update offers set count=9"); c.execute("update hospitals set icu=9"); ids = [new(place=p) for p in list(s.AREAS)[:10] * 4]
 def churn(k):
     i = ids[k]; match(i)
